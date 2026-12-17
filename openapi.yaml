@@ -1,0 +1,157 @@
+openapi: 3.1.0
+info:
+  title: Hunks SMS Virtual Numbers API
+  version: 1.0.0
+  description: |
+    Reseller API for one-time SMS verification numbers and permanent rentals.
+    Every response uses one envelope: `{status, data, errors[]}`.
+    Authenticate with the `X-API-Key` header.
+servers:
+  - url: https://api.hunks-sms.xyz/api/v1/reseller
+security:
+  - ApiKey: []
+paths:
+  /balance:
+    get: { operationId: getBalance, tags: [Account], summary: Wallet balance (USD), responses: { '200': { $ref: '#/components/responses/Balance' }, default: { $ref: '#/components/responses/Error' } } }
+  /virtual-numbers/countries:
+    get: { operationId: listCountries, tags: [Virtual numbers], summary: Countries with stock, responses: { '200': { $ref: '#/components/responses/Countries' }, default: { $ref: '#/components/responses/Error' } } }
+  /virtual-numbers/services:
+    get:
+      operationId: listServices
+      tags: [Virtual numbers]
+      summary: Services available in a country
+      parameters: [{ name: country, in: query, required: true, schema: { type: integer } }]
+      responses: { '200': { $ref: '#/components/responses/Services' }, default: { $ref: '#/components/responses/Error' } }
+  /virtual-numbers/price:
+    get:
+      operationId: getPrice
+      tags: [Virtual numbers]
+      parameters:
+        - { name: service, in: query, required: true, schema: { type: string } }
+        - { name: country, in: query, required: true, schema: { type: integer } }
+      responses: { '200': { $ref: '#/components/responses/Price' }, default: { $ref: '#/components/responses/Error' } }
+  /virtual-numbers/buy:
+    post:
+      operationId: buyNumber
+      tags: [Virtual numbers]
+      summary: Buy a one-time number (charged immediately)
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [service, country], properties: { service: { type: string }, country: { type: integer } } } } } }
+      responses: { '200': { $ref: '#/components/responses/Buy' }, default: { $ref: '#/components/responses/Error' } }
+  /virtual-numbers/status/{activationId}:
+    get:
+      operationId: getActivationStatus
+      tags: [Virtual numbers]
+      parameters: [{ $ref: '#/components/parameters/ActivationId' }]
+      responses: { '200': { $ref: '#/components/responses/Status' }, default: { $ref: '#/components/responses/Error' } }
+  /virtual-numbers/cancel/{activationId}:
+    post:
+      operationId: cancelActivation
+      tags: [Virtual numbers]
+      summary: Cancel and refund an activation that has no code yet
+      parameters: [{ $ref: '#/components/parameters/ActivationId' }]
+      responses: { '200': { $ref: '#/components/responses/Cancel' }, default: { $ref: '#/components/responses/Error' } }
+  /virtual-numbers/history:
+    get:
+      operationId: listActivations
+      tags: [Virtual numbers]
+      parameters:
+        - { name: limit, in: query, schema: { type: integer } }
+        - { name: offset, in: query, schema: { type: integer } }
+      responses: { '200': { $ref: '#/components/responses/History' }, default: { $ref: '#/components/responses/Error' } }
+  /rental/available:
+    get:
+      operationId: listRentalListings
+      tags: [Rentals]
+      summary: Available rental numbers (masked) with short-lived tokens
+      parameters:
+        - { name: country, in: query, required: true, schema: { type: string, example: US } }
+        - { name: limit, in: query, schema: { type: integer } }
+      responses: { '200': { $ref: '#/components/responses/RentalAvailable' }, default: { $ref: '#/components/responses/Error' } }
+  /rental/numbers:
+    post:
+      operationId: rentNumber
+      tags: [Rentals]
+      summary: Rent a listed number (charged immediately)
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [country, token], properties: { country: { type: string }, token: { type: string } } } } } }
+      responses: { '200': { $ref: '#/components/responses/Rented' }, default: { $ref: '#/components/responses/Error' } }
+    get:
+      operationId: listRentals
+      tags: [Rentals]
+      responses: { '200': { $ref: '#/components/responses/Rentals' }, default: { $ref: '#/components/responses/Error' } }
+  /rental/messages/{rentalId}:
+    get:
+      operationId: listRentalMessages
+      tags: [Rentals]
+      parameters: [{ name: rentalId, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { $ref: '#/components/responses/RentalMessages' }, default: { $ref: '#/components/responses/Error' } }
+  /rental/numbers/{rentalId}/auto-renew:
+    patch:
+      operationId: setAutoRenew
+      tags: [Rentals]
+      parameters: [{ name: rentalId, in: path, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [autoRenew], properties: { autoRenew: { type: boolean } } } } } }
+      responses: { '200': { $ref: '#/components/responses/AutoRenew' }, default: { $ref: '#/components/responses/Error' } }
+  /webhook:
+    get: { operationId: getWebhook, tags: [Webhooks], responses: { '200': { $ref: '#/components/responses/WebhookConfig' }, default: { $ref: '#/components/responses/Error' } } }
+    patch:
+      operationId: updateWebhook
+      tags: [Webhooks]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                webhookUrl: { type: [string, 'null'], description: https only; null removes it }
+                enabled: { type: boolean }
+                regenerateSecret: { type: boolean }
+      responses: { '200': { $ref: '#/components/responses/WebhookConfig' }, default: { $ref: '#/components/responses/Error' } }
+  /webhook/test:
+    post: { operationId: testWebhook, tags: [Webhooks], responses: { '200': { description: Test event queued } , default: { $ref: '#/components/responses/Error' } } }
+webhooks:
+  signedEvent:
+    post:
+      summary: Delivery to your endpoint
+      description: |
+        Headers `X-Webhook-Event`, `X-Webhook-Id`, `X-Webhook-Timestamp`, `X-Webhook-Signature`.
+        Signature is hex HMAC-SHA256 of `{timestamp}.{rawBody}` using your `whsec_` secret.
+        Failed deliveries are retried 5 times (30s, 2m, 10m, 30m).
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - { type: object, required: [event, rentalId, e164, from, body, receivedAt], properties: { event: { const: message.received }, rentalId: { type: string }, e164: { type: string }, from: { type: string }, body: { type: string }, receivedAt: { type: string } } }
+                - { type: object, required: [event], properties: { event: { const: webhook.test }, message: { type: string }, sentAt: { type: string } } }
+      responses: { '200': { description: Acknowledge with any 2xx } }
+components:
+  securitySchemes:
+    ApiKey: { type: apiKey, in: header, name: X-API-Key }
+  parameters:
+    ActivationId: { name: activationId, in: path, required: true, schema: { type: string } }
+  schemas:
+    ErrorEnvelope:
+      type: object
+      required: [status, data, errors]
+      properties:
+        status: { const: error }
+        data: { type: 'null' }
+        errors: { type: array, items: { type: object, required: [message], properties: { message: { type: string }, code: { type: integer }, customData: {} } } }
+    Obj: { type: object, additionalProperties: true }
+  responses:
+    Error: { description: Error envelope, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+    Balance: { description: ok, content: { application/json: { schema: { type: object, properties: { status: { const: success }, data: { type: object, required: [balance, currency], properties: { balance: { type: number }, currency: { const: USD } } }, errors: { type: array, maxItems: 0 } } } } } }
+    Countries: { description: ok, content: { application/json: { schema: { type: object, properties: { data: { type: object, properties: { countries: { type: array, items: { $ref: '#/components/schemas/Obj' } }, total: { type: integer } } } } } } } }
+    Services: { description: ok, content: { application/json: { schema: { type: object, properties: { data: { type: object, properties: { services: { type: array, items: { $ref: '#/components/schemas/Obj' } }, total: { type: integer } } } } } } } }
+    Price: { description: ok, content: { application/json: { schema: { type: object, properties: { data: { type: object, properties: { serviceCode: { type: string }, countryId: { type: integer }, userPrice: { type: number }, available: { type: integer }, currency: { const: USD } } } } } } } }
+    Buy: { description: ok, content: { application/json: { schema: { type: object, properties: { data: { type: object, properties: { activationId: { type: string }, phoneNumber: { type: string }, price: { type: number }, balance: { type: number }, canGetAnotherSms: { type: boolean }, expiresIn: { type: string }, status: { const: active }, currency: { const: USD } } } } } } } }
+    Status: { description: ok, content: { application/json: { schema: { type: object, properties: { data: { type: object, properties: { activationId: { type: string }, status: { type: string, enum: [waiting, completed, cancelled, expired] }, code: { type: [string, 'null'] }, fullText: { type: [string, 'null'] }, verificationType: { type: [string, 'null'] }, phoneNumber: { type: string } } } } } } } }
+    Cancel: { description: ok, content: { application/json: { schema: { type: object, properties: { data: { type: object, properties: { activationId: { type: string }, status: { const: cancelled }, refundAmount: { type: number }, balance: { type: number }, currency: { const: USD } } } } } } } }
+    History: { description: ok, content: { application/json: { schema: { type: object, properties: { data: { type: object, properties: { activations: { type: array, items: { $ref: '#/components/schemas/Obj' } }, total: { type: integer }, limit: { type: integer }, offset: { type: integer } } } } } } } }
+    RentalAvailable: { description: ok, content: { application/json: { schema: { type: object, properties: { data: { type: object, properties: { numbers: { type: array, items: { type: object, properties: { e164: { type: string }, token: { type: string }, monthlyPrice: { type: number }, currency: { type: string } } } }, total: { type: integer }, country: { type: string } } } } } } } }
+    Rented: { description: ok, content: { application/json: { schema: { type: object, properties: { data: { type: object, properties: { rentalId: { type: string }, e164: { type: string }, monthlyPrice: { type: number }, currency: { type: string } } } } } } } }
+    Rentals: { description: ok, content: { application/json: { schema: { type: object, properties: { data: { type: object, properties: { rentals: { type: array, items: { $ref: '#/components/schemas/Obj' } }, total: { type: integer } } } } } } } }
+    RentalMessages: { description: ok, content: { application/json: { schema: { type: object, properties: { data: { type: object, properties: { messages: { type: array, items: { $ref: '#/components/schemas/Obj' } }, total: { type: integer } } } } } } } }
+    AutoRenew: { description: ok, content: { application/json: { schema: { type: object, properties: { data: { type: object, properties: { rentalId: { type: string }, autoRenew: { type: boolean } } } } } } } }
+    WebhookConfig: { description: ok, content: { application/json: { schema: { type: object, properties: { data: { type: object, properties: { webhookUrl: { type: [string, 'null'] }, webhookEnabled: { type: boolean }, webhookSecret: { type: [string, 'null'], description: Masked unless just generated }, hasSecret: { type: boolean } } } } } } } }
