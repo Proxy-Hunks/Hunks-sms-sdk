@@ -34,5 +34,3 @@ Found while building the SDKs against your live code. Ordered by urgency. None o
 16. Webhook signature is a plain HMAC over `timestamp.body`. The SDKs add a 5-minute replay window, so make sure every retry attempt is re-signed with a fresh timestamp, otherwise retries after 5 minutes will be rejected by SDK users.
 
 ## Not verified
-
-Numbay response shapes and whether Numbay supports client idempotency keys; country/service item field names (the SDK types them loosely); the real behaviour of any of the above on your deployed Heroku app.
